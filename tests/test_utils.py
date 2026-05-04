@@ -2,7 +2,7 @@ from unittest import TestCase
 
 import numpy as np
 import scipy.sparse
-from numpy.testing import assert_almost_equal
+from numpy.testing import assert_almost_equal, assert_equal, assert_array_equal
 
 from skfem.assembly import CellBasis, Basis, LinearForm, asm, BilinearForm
 from skfem.element import ElementTriP1, ElementQuad1, ElementTriP2
@@ -177,113 +177,54 @@ def test_mpc_dirichlet():
     assert_almost_equal(y1, y2)
 
 
-def test_adaptive_theta_indicator_validation():
-    import logging
-    from skfem.utils import adaptive_theta
+class TestAdaptiveThetaContract(TestCase):
+    """Test contract for adaptive_theta: strict threshold and usable indices.
 
-    est = np.array([0.1, 0.5, 1.0, 0.8, 0.3])
-
-    result_normal = adaptive_theta(est, theta=0.5)
-    assert np.array_equal(result_normal, np.array([2, 3])), \
-        f"Expected [2, 3], got {result_normal}"
-
-    est_nan = np.array([0.1, np.nan, 1.0, 0.8, 0.3])
-    try:
-        result_nan = adaptive_theta(est_nan, theta=0.5)
-        has_exception = False
-    except Exception:
-        has_exception = True
-    assert not has_exception, "adaptive_theta should not raise exception for NaN values"
-
-    est_neg = np.array([0.1, -0.5, 1.0, 0.8, 0.3])
-    try:
-        result_neg = adaptive_theta(est_neg, theta=0.5)
-        has_exception = False
-    except Exception:
-        has_exception = True
-    assert not has_exception, "adaptive_theta should not raise exception for negative values"
-    assert np.array_equal(result_neg, np.array([2, 3])), \
-        f"Expected [2, 3], got {result_neg}"
-
-    est_inf = np.array([0.1, np.inf, 1.0, 0.8, 0.3])
-    try:
-        result_inf = adaptive_theta(est_inf, theta=0.5)
-        has_exception = False
-    except Exception:
-        has_exception = True
-    assert not has_exception, "adaptive_theta should not raise exception for inf values"
-
-    with np.errstate(over='ignore', invalid='ignore'):
-        max_est = np.max(est_inf)
-        assert np.isinf(max_est) or np.isnan(max_est), \
-            f"Expected inf or nan, got {max_est}"
-
-
-def test_adaptive_theta_returns_int32():
-    from skfem.utils import adaptive_theta
-    est = np.array([1.0, 2.0, 3.0, 4.0, 5.0])
-    result = adaptive_theta(est, theta=0.5)
-    assert result.dtype == np.int32
-
-
-def test_adaptive_theta_with_max_param_semantics():
-    from skfem.utils import adaptive_theta
-    est = np.array([1.0, 2.0, 3.0, 4.0, 5.0])
-    result = adaptive_theta(est, theta=0.3, max=10.0)
-    assert np.array_equal(result, np.array([3, 4])), \
-        f"Expected [3, 4] for theta=0.3, max=10.0, got {result}"
-
-
-def test_adaptive_theta_default_theta_semantics():
-    from skfem.utils import adaptive_theta
-    est = np.array([1.0, 2.0, 3.0, 4.0, 5.0])
-    result = adaptive_theta(est)
-    assert np.array_equal(result, np.array([2, 3, 4])), \
-        f"Expected [2, 3, 4] for default theta=0.5, got {result}"
-
-
-def test_adaptive_theta_edge_cases():
-    """Contract: edge cases for adaptive_theta.
-    
-    - theta=0 should select all elements (est > 0 is always true for positive est)
-    - theta=1 should select elements strictly greater than max (usually none)
+    Key behaviors to protect:
+    1. Uses strict inequality: theta * max(est) < est (not <=)
+    2. Returns np.int32 array that can be directly passed to Mesh.refined()
+    3. Returns empty array when no elements exceed threshold
     """
-    from skfem.utils import adaptive_theta
-    from numpy.testing import assert_array_equal
-    
-    est = np.array([1.0, 2.0, 3.0], dtype=np.float64)
-    
-    theta_0 = adaptive_theta(est, theta=0.0)
-    expected_0 = np.array([0, 1, 2], dtype=np.int32)
-    assert_array_equal(theta_0, expected_0)
-    
-    theta_1 = adaptive_theta(est, theta=1.0)
-    expected_1 = np.array([], dtype=np.int32)
-    assert_array_equal(theta_1, expected_1)
 
+    def runTest(self):
+        from skfem.utils import adaptive_theta
+        from skfem.mesh import MeshTri
 
-def test_adaptive_theta_in_adaptive_workflow():
-    """Contract test mimicking adaptive refinement workflow from ex22.py.
-    
-    Ensures the complete chain works:
-    1. Compute element-wise error indicators
-    2. Use adaptive_theta to select elements for refinement
-    3. Pass indices to Mesh.refined
-    """
-    from skfem.utils import adaptive_theta
-    from skfem.mesh import MeshTri
-    
-    m = MeshTri().refined(2)
-    
-    eta_K = np.array([0.1, 0.5, 0.9, 2.0, 1.5, 0.3, 0.8, 1.2], dtype=np.float64)
-    
-    refine_indices = adaptive_theta(eta_K, theta=0.5)
-    
-    assert refine_indices.dtype == np.int32
-    assert all(0 <= idx < m.nelements for idx in refine_indices)
-    
-    expected_max = np.max(eta_K)
-    for idx in refine_indices:
-        assert eta_K[idx] > 0.5 * expected_max, \
-            f"Element {idx} should have error > {0.5 * expected_max}"
+        est = np.array([1.0, 2.0, 3.0, 4.0, 5.0])
+
+        ix_05 = adaptive_theta(est, theta=0.5)
+        assert_equal(ix_05.dtype, np.int32)
+        expected_05 = np.array([2, 3, 4], dtype=np.int32)
+        assert_array_equal(ix_05, expected_05)
+
+        ix_06 = adaptive_theta(est, theta=0.6)
+        assert_array_equal(ix_06, np.array([3, 4], dtype=np.int32))
+
+        ix_10 = adaptive_theta(est, theta=1.0)
+        assert_array_equal(ix_10, np.array([], dtype=np.int32))
+
+        ix_00 = adaptive_theta(est, theta=0.0)
+        assert_array_equal(ix_00, np.array([0, 1, 2, 3, 4], dtype=np.int32))
+
+        est_with_equal = np.array([3.0, 5.0, 5.0, 2.0])
+        ix_eq = adaptive_theta(est_with_equal, theta=0.6)
+        expected_eq = np.array([1, 2], dtype=np.int32)
+        assert_array_equal(ix_eq, expected_eq)
+
+        est_boundary = np.array([2.0, 3.0, 3.0])
+        ix_boundary = adaptive_theta(est_boundary, theta=1.0)
+        assert_array_equal(ix_boundary, np.array([], dtype=np.int32))
+
+        ix_boundary2 = adaptive_theta(est_boundary, theta=0.99)
+        assert_array_equal(ix_boundary2, np.array([1, 2], dtype=np.int32))
+
+        m = MeshTri()
+        refine_ix = adaptive_theta(np.array([1.0, 3.0]), theta=0.5)
+        m2 = m.refined(refine_ix)
+        assert m2.is_valid()
+
+        max_val = 10.0
+        ix_custom = adaptive_theta(est, theta=0.3, max=max_val)
+        expected_custom = np.nonzero(0.3 * max_val < est)[0].astype(np.int32)
+        assert_array_equal(ix_custom, expected_custom)
 

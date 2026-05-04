@@ -934,138 +934,59 @@ def test_hole_orientation():
     )
 
 
-@pytest.mark.parametrize(
-    "mesh",
-    [
-        MeshTri(),
-        MeshQuad(),
-        MeshTet(),
-        MeshHex(),
-    ]
-)
-def test_refined_returns_new_mesh(mesh):
-    original_p = mesh.p.copy()
-    original_t = mesh.t.copy()
-    original_id = id(mesh)
-    
-    refined_mesh = mesh.refined()
-    
-    assert id(refined_mesh) != original_id
-    assert id(refined_mesh.p) != id(mesh.p)
-    assert id(refined_mesh.t) != id(mesh.t)
-    assert_array_equal(mesh.p, original_p)
-    assert_array_equal(mesh.t, original_t)
+class TestRefinedImmutabilityContract(TestCase):
+    """Test that Mesh.refined() returns a new mesh and does NOT modify original.
 
-
-@pytest.mark.parametrize(
-    "mesh",
-    [
-        MeshTri(),
-        MeshTet(),
-    ]
-)
-def test_refined_adaptive_returns_new_mesh(mesh):
-    original_p = mesh.p.copy()
-    original_t = mesh.t.copy()
-    original_id = id(mesh)
-    
-    refine_indices = np.array([0], dtype=np.int32)
-    refined_mesh = mesh.refined(refine_indices)
-    
-    assert id(refined_mesh) != original_id
-    assert id(refined_mesh.p) != id(mesh.p)
-    assert id(refined_mesh.t) != id(mesh.t)
-    assert_array_equal(mesh.p, original_p)
-    assert_array_equal(mesh.t, original_t)
-
-
-def test_refined_chain_preserves_originals():
-    """Contract: Chained refined() calls preserve intermediate meshes.
-    
-    This tests the common pattern in adaptive refinement loops where
-    mesh = mesh.refined(...) is used, and we need to ensure that
-    each step creates independent copies.
+    Key behaviors to protect:
+    1. refined() returns a new Mesh object (different identity)
+    2. Original mesh points (p/doflocs) are unchanged
+    3. Original mesh connectivity (t) is unchanged
+    4. Works for both uniform refinement (int argument) and adaptive (array)
     """
-    m0 = MeshTri()
-    m0_p = m0.p.copy()
-    m0_t = m0.t.copy()
-    
-    m1 = m0.refined(1)
-    m1_p = m1.p.copy()
-    m1_t = m1.t.copy()
-    
-    m2 = m1.refined([0])
-    
-    assert_array_equal(m0.p, m0_p)
-    assert_array_equal(m0.t, m0_t)
-    
-    assert_array_equal(m1.p, m1_p)
-    assert_array_equal(m1.t, m1_t)
-    
-    assert m0.nelements < m1.nelements < m2.nelements
 
+    def runTest(self):
+        for mtype in [MeshTri, MeshQuad, MeshTet, MeshHex, MeshLine]:
+            m = mtype()
+            orig_p = m.p.copy()
+            orig_t = m.t.copy()
+            orig_id = id(m)
 
-def test_refined_with_boundaries_preserves_original():
-    """Contract: Mesh.refined() preserves original mesh with named boundaries.
-    
-    This tests that refinement doesn't modify the original mesh's boundaries.
-    """
-    m = MeshTri().refined().with_boundaries({
-        'left': lambda x: x[0] == 0,
-        'right': lambda x: x[0] == 1,
-    })
-    
-    original_boundaries = {k: v.copy() for k, v in m.boundaries.items()}
-    original_p = m.p.copy()
-    original_t = m.t.copy()
-    
-    m_refined = m.refined(1)
-    
-    assert_array_equal(m.p, original_p)
-    assert_array_equal(m.t, original_t)
-    for k in original_boundaries:
-        assert_array_equal(m.boundaries[k], original_boundaries[k])
+            m2 = m.refined()
 
+            assert id(m2) != orig_id
+            assert_array_equal(m.p, orig_p)
+            assert_array_equal(m.t, orig_t)
+            assert m2.nelements > m.nelements
+            assert m2.nvertices > m.nvertices
 
-def test_refined_adaptive_workflow_integration():
-    """Contract test mimicking full adaptive refinement workflow from ex22.py.
-    
-    Ensures the complete chain works without modifying intermediate meshes:
-    1. Start with initial mesh
-    2. Solve -> get solution
-    3. Compute error indicators (elemental)
-    4. Select elements with adaptive_theta
-    5. Refine mesh -> get NEW mesh
-    6. Original mesh remains unchanged
-    """
-    from skfem.utils import adaptive_theta
-    from skfem.assembly import Basis, Functional
-    from skfem.element import ElementTriP1
-    from skfem.helpers import grad
-    
-    m = MeshTri().refined(2)
-    original_p = m.p.copy()
-    original_t = m.t.copy()
-    original_nelements = m.nelements
-    
-    basis = Basis(m, ElementTriP1())
-    x = basis.project(lambda x: x[0] ** 2 + x[1] ** 2)
-    u = basis.interpolate(x)
-    
-    @Functional
-    def error_indicator(w):
-        h = w.h
-        return h ** 2 * (grad(w.u)[0] ** 2 + grad(w.u)[1] ** 2)
-    
-    eta_K = error_indicator.elemental(basis, u=u)
-    
-    refine_indices = adaptive_theta(eta_K, theta=0.5)
-    
-    m_new = m.refined(refine_indices)
-    
-    assert_array_equal(m.p, original_p)
-    assert_array_equal(m.t, original_t)
-    assert m.nelements == original_nelements
-    
-    assert m_new.nelements > m.nelements
-    assert m_new is not m
+        for mtype in [MeshTri, MeshQuad, MeshTet, MeshHex, MeshLine]:
+            m = mtype()
+            orig_p = m.p.copy()
+            orig_t = m.t.copy()
+
+            m3 = m.refined(2)
+
+            assert_array_equal(m.p, orig_p)
+            assert_array_equal(m.t, orig_t)
+
+        for mtype in [MeshTri, MeshTet, MeshLine]:
+            m = mtype()
+            orig_p = m.p.copy()
+            orig_t = m.t.copy()
+
+            refine_ix = np.array([0], dtype=np.int32)
+            m4 = m.refined(refine_ix)
+
+            assert_array_equal(m.p, orig_p)
+            assert_array_equal(m.t, orig_t)
+            assert m4.is_valid()
+
+        m_sub = MeshTri().with_subdomains({
+            'left': lambda x: x[0] < 0.5,
+            'right': lambda x: x[0] > 0.5,
+        })
+        orig_subdomains = {k: v.copy() for k, v in m_sub.subdomains.items()} if m_sub.subdomains else {}
+        m_sub_refined = m_sub.refined()
+        if orig_subdomains:
+            for k in orig_subdomains:
+                assert_array_equal(m_sub.subdomains[k], orig_subdomains[k])

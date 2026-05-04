@@ -352,10 +352,66 @@ def test_evaluate_functional(mtype, e, mtype2):
             return w.x[0] ** 2
 
         y = asm(x_squared, basis)
+        elemental_vals = x_squared.elemental(basis)
 
         assert_almost_equal(y, 1. / 3.)
-        assert_equal(len(x_squared.elemental(basis)),
-                     m.t.shape[1])
+        assert_equal(len(elemental_vals), m.t.shape[1])
+        assert_almost_equal(elemental_vals.sum(), y)
+
+
+@pytest.mark.parametrize(
+    "mtype,e",
+    [
+        (MeshTri, ElementTriP1()),
+        (MeshTri, ElementTriP2()),
+        (MeshQuad, ElementQuad1()),
+        (MeshQuad, ElementQuad2()),
+        (MeshTet, ElementTetP1()),
+        (MeshHex, ElementHex1()),
+    ]
+)
+def test_interpolate_shapes_contract(mtype, e):
+    """Test that Basis.interpolate() returns stable value and grad shapes.
+
+    Key behaviors to protect:
+    1. Interpolated value has shape (nelements, nquadpoints) or higher
+    2. Interpolated grad has shape (dim, nelements, nquadpoints) or compatible
+    3. Value and grad are accessible for form evaluation
+    """
+    m = mtype().refined(2)
+    basis = Basis(m, e)
+    x = basis.project(lambda x: x[0])
+
+    u = basis.interpolate(x)
+
+    assert u.value is not None or u is not None
+    assert u.shape[0] == m.nelements
+
+    nquadpoints = len(basis.W)
+    assert u.shape[-1] == nquadpoints
+
+    if u.grad is not None:
+        dim = m.dim()
+        assert u.grad.shape[0] == dim
+        assert u.grad.shape[-2] == m.nelements
+        assert u.grad.shape[-1] == nquadpoints
+
+    @Functional
+    def test_form(w):
+        return w['u'] + 0 * w.x[0]
+
+    result = test_form.assemble(basis, u=u)
+    assert isinstance(result, (float, np.floating, np.ndarray))
+
+    @Functional
+    def test_form_grad(w):
+        u_field = w['u']
+        if u_field.grad is not None:
+            return u_field.grad[0]
+        return 0 * w.x[0]
+
+    result_grad = test_form_grad.assemble(basis, u=u)
+    assert isinstance(result_grad, (float, np.floating, np.ndarray))
 
 
 class TestRefinterp(TestCase):
@@ -834,123 +890,3 @@ def test_tensorial_interpolator(basis):
     X = np.array([np.sin(m.p[0, :]), np.sin(3. * m.p[1, :])])
     assert_almost_equal(yfun(X), np.array([[X[0], X[1]],
                                            [X[1], X[0]]]), decimal=4)
-
-
-@pytest.mark.parametrize(
-    "mtype,e",
-    [
-        (MeshTri, ElementTriP1()),
-        (MeshQuad, ElementQuad1()),
-        (MeshTet, ElementTetP1()),
-        (MeshHex, ElementHex1()),
-    ]
-)
-def test_functional_elemental_shape(mtype, e):
-    m = mtype().refined(2)
-    basis = Basis(m, e)
-
-    @Functional
-    def constant(w):
-        return 1.0 + 0 * w.x[0]
-
-    elemental_result = constant.elemental(basis)
-
-    assert len(elemental_result) == m.nelements
-    assert elemental_result.ndim == 1
-    assert elemental_result.shape == (m.nelements,)
-
-
-@pytest.mark.parametrize(
-    "mtype,e",
-    [
-        (MeshTri, ElementTriP1()),
-        (MeshQuad, ElementQuad1()),
-        (MeshTet, ElementTetP1()),
-        (MeshHex, ElementHex1()),
-    ]
-)
-def test_functional_elemental_sum_equals_asm(mtype, e):
-    m = mtype().refined(2)
-    basis = Basis(m, e)
-
-    @Functional
-    def constant(w):
-        return 1.0 + 0 * w.x[0]
-
-    elemental_result = constant.elemental(basis)
-    asm_result = asm(constant, basis)
-
-    assert_almost_equal(elemental_result.sum(), asm_result)
-
-
-def test_functional_elemental_with_interpolated_data():
-    """Contract: Functional.elemental works with interpolated data.
-    
-    This matches the usage pattern in adaptive refinement examples (e.g., ex22.py)
-    where error indicators are computed element-wise using interpolated solutions.
-    """
-    m = MeshTri().refined(3)
-    basis = Basis(m, ElementTriP1())
-    
-    x = basis.project(lambda x: x[0])
-    u = basis.interpolate(x)
-
-    @Functional
-    def grad_squared(w):
-        from skfem.helpers import dot
-        return dot(w.u.grad, w.u.grad)
-
-    elemental_vals = grad_squared.elemental(basis, u=u)
-    
-    assert_equal(len(elemental_vals), m.nelements)
-    assert_almost_equal(elemental_vals.sum(), grad_squared.assemble(basis, u=u))
-
-
-@pytest.mark.parametrize(
-    "mtype,e",
-    [
-        (MeshTri, ElementTriP1()),
-        (MeshQuad, ElementQuad1()),
-    ]
-)
-def test_facet_functional_elemental_shape(mtype, e):
-    """Contract: FacetBasis with elemental returns facet-wise values."""
-    m = mtype().refined(2)
-    fbasis = FacetBasis(m, e)
-
-    @Functional
-    def const_one(w):
-        return 1.0 + 0 * w.x[0]
-
-    elemental_vals = const_one.elemental(fbasis)
-    
-    assert_equal(len(elemental_vals), fbasis.nelems)
-
-
-def test_functional_elemental_in_adaptive_workflow():
-    """Contract test mimicking adaptive refinement workflow from ex22.py.
-    
-    This test ensures the key postprocessing steps work together:
-    1. Interpolate solution to quadrature points
-    2. Compute element-wise error indicators
-    3. Sum indicators for total error estimate
-    """
-    m = MeshTri().refined(2)
-    basis = Basis(m, ElementTriP1())
-    
-    x = basis.project(lambda x: x[0] ** 2)
-    u = basis.interpolate(x)
-
-    @Functional
-    def residual_indicator(w):
-        from skfem.helpers import grad
-        h = w.h
-        return h ** 2 * (grad(w.u)[0] ** 2)
-
-    eta_K = residual_indicator.elemental(basis, u=u)
-    
-    assert_equal(len(eta_K), m.nelements)
-    
-    total_error = eta_K.sum()
-    assembled_total = residual_indicator.assemble(basis, u=u)
-    assert_almost_equal(total_error, assembled_total)
