@@ -704,6 +704,7 @@ def rcm(A: spmatrix,
 
 def adaptive_theta(est, theta=0.5, max=None):
     """For choosing which elements to refine in an adaptive strategy."""
+    est = _validate_indicator_values(est)
     if max is None:
         return np.nonzero(theta * np.max(est) < est)[0].astype(np.int32)
     else:
@@ -775,3 +776,166 @@ def project(fun,
         I=I,
         expand=expand,
     )
+
+
+# ============================================================================
+# Internal helpers for error estimation and adaptive refinement validation
+# ============================================================================
+# These functions are NOT part of the public API (not exported in __all__).
+# They provide unified validation and warning messages for common boundary
+# cases in error estimation and adaptive refinement workflows.
+# ============================================================================
+
+
+def _validate_indicator_values(est: ndarray,
+                                allow_nan: bool = False,
+                                allow_inf: bool = False,
+                                allow_negative: bool = False) -> ndarray:
+    """Internal helper to validate error indicator values.
+
+    This function checks for common issues in error indicator arrays and
+    provides consistent warning/error messages.
+
+    Parameters
+    ----------
+    est
+        The error indicator array to validate.
+    allow_nan
+        Whether NaN values are allowed (default: False).
+    allow_inf
+        Whether infinite values are allowed (default: False).
+    allow_negative
+        Whether negative values are allowed (default: False).
+
+    Returns
+    -------
+    ndarray
+        The validated array.
+
+    Warns
+    -----
+    UserWarning
+        If invalid values are found but not raising an exception.
+
+    """
+    est = np.asarray(est)
+
+    if not allow_nan and np.any(np.isnan(est)):
+        n_nan = np.sum(np.isnan(est))
+        logger.warning(
+            f"Found {n_nan} NaN value(s) in error indicator. "
+            f"This may indicate a problem with the solution or quadrature."
+        )
+
+    if not allow_inf and np.any(np.isinf(est)):
+        n_inf = np.sum(np.isinf(est))
+        logger.warning(
+            f"Found {n_inf} infinite value(s) in error indicator. "
+            f"This may indicate very large residuals or division by zero."
+        )
+
+    if not allow_negative and np.any(est < 0):
+        n_neg = np.sum(est < 0)
+        logger.warning(
+            f"Found {n_neg} negative value(s) in error indicator. "
+            f"Error indicators should typically be non-negative."
+        )
+
+    return est
+
+
+def _warn_if_unsupported_element(basis,
+                                  operation: str = "error estimation") -> None:
+    """Internal helper to warn about unsupported element types.
+
+    This function checks if the basis uses an element type that may not
+    be fully supported for error estimation and adaptive refinement.
+
+    Parameters
+    ----------
+    basis
+        The basis object to check.
+    operation
+        Description of the operation for warning messages.
+
+    Warns
+    -----
+    UserWarning
+        If an unsupported element type is detected.
+
+    Notes
+    -----
+    Currently detects and warns about:
+    - ElementVector (vector field elements)
+    - ElementComposite (composite elements)
+
+    These element types may work for basic assembly but their error
+    estimation behavior is not well-defined or tested.
+
+    """
+    from skfem.element import ElementVector, ElementComposite
+
+    elem = basis.elem
+
+    if isinstance(elem, ElementVector):
+        logger.warning(
+            f"ElementVector detected for {operation}. "
+            f"Error estimation for vector field elements is not explicitly "
+            f"supported. Consider using scalar elements or verifying results "
+            f"carefully. Supported element types include scalar H1 elements "
+            f"such as ElementTriP1, ElementQuad1, etc."
+        )
+
+    if isinstance(elem, ElementComposite):
+        logger.warning(
+            f"ElementComposite detected for {operation}. "
+            f"Error estimation for composite elements is not explicitly "
+            f"supported. Consider using scalar elements or verifying results "
+            f"carefully."
+        )
+
+
+def _warn_if_incompatible_meshes(mesh1,
+                                  mesh2,
+                                  operation: str = "reference solution comparison") -> None:
+    """Internal helper to warn about incompatible meshes.
+
+    This function checks if two meshes are compatible for operations like
+    reference solution comparison or interpolation between meshes.
+
+    Parameters
+    ----------
+    mesh1
+        First mesh to compare.
+    mesh2
+        Second mesh to compare.
+    operation
+        Description of the operation for warning messages.
+
+    Warns
+    -----
+    UserWarning
+        If incompatible meshes are detected.
+
+    Notes
+    -----
+    Currently checks:
+    - Mesh type (e.g., MeshTri vs MeshQuad)
+    - Reference domain
+
+    """
+    if type(mesh1) != type(mesh2):
+        logger.warning(
+            f"Incompatible mesh types for {operation}: "
+            f"{type(mesh1).__name__} vs {type(mesh2).__name__}. "
+            f"Reference solution comparison between different mesh types "
+            f"may not work correctly."
+        )
+
+    if mesh1.refdom != mesh2.refdom:
+        logger.warning(
+            f"Incompatible reference domains for {operation}. "
+            f"Reference solution comparison between meshes with different "
+            f"reference domains may not work correctly."
+        )
+

@@ -176,3 +176,45 @@ def test_mpc_dirichlet():
     y2 = solve(*condense(A, b, D=D, x=m.p[0]))
     assert_almost_equal(y1, y2)
 
+
+def test_adaptive_theta_indicator_validation():
+    import logging
+    from skfem.utils import adaptive_theta
+
+    est = np.array([0.1, 0.5, 1.0, 0.8, 0.3])
+
+    result_normal = adaptive_theta(est, theta=0.5)
+    assert np.array_equal(result_normal, np.array([2, 3])), \
+        f"Expected [2, 3], got {result_normal}"
+
+    est_nan = np.array([0.1, np.nan, 1.0, 0.8, 0.3])
+    try:
+        result_nan = adaptive_theta(est_nan, theta=0.5)
+        has_exception = False
+    except Exception:
+        has_exception = True
+    assert not has_exception, "adaptive_theta should not raise exception for NaN values"
+
+    est_neg = np.array([0.1, -0.5, 1.0, 0.8, 0.3])
+    try:
+        result_neg = adaptive_theta(est_neg, theta=0.5)
+        has_exception = False
+    except Exception:
+        has_exception = True
+    assert not has_exception, "adaptive_theta should not raise exception for negative values"
+    assert np.array_equal(result_neg, np.array([2, 3])), \
+        f"Expected [2, 3], got {result_neg}"
+
+    est_inf = np.array([0.1, np.inf, 1.0, 0.8, 0.3])
+    try:
+        result_inf = adaptive_theta(est_inf, theta=0.5)
+        has_exception = False
+    except Exception:
+        has_exception = True
+    assert not has_exception, "adaptive_theta should not raise exception for inf values"
+
+    with np.errstate(over='ignore', invalid='ignore'):
+        max_est = np.max(est_inf)
+        assert np.isinf(max_est) or np.isnan(max_est), \
+            f"Expected inf or nan, got {max_est}"
+
