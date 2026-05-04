@@ -881,3 +881,76 @@ def test_functional_elemental_sum_equals_asm(mtype, e):
     asm_result = asm(constant, basis)
 
     assert_almost_equal(elemental_result.sum(), asm_result)
+
+
+def test_functional_elemental_with_interpolated_data():
+    """Contract: Functional.elemental works with interpolated data.
+    
+    This matches the usage pattern in adaptive refinement examples (e.g., ex22.py)
+    where error indicators are computed element-wise using interpolated solutions.
+    """
+    m = MeshTri().refined(3)
+    basis = Basis(m, ElementTriP1())
+    
+    x = basis.project(lambda x: x[0])
+    u = basis.interpolate(x)
+
+    @Functional
+    def grad_squared(w):
+        from skfem.helpers import dot
+        return dot(w.u.grad, w.u.grad)
+
+    elemental_vals = grad_squared.elemental(basis, u=u)
+    
+    assert_equal(len(elemental_vals), m.nelements)
+    assert_almost_equal(elemental_vals.sum(), grad_squared.assemble(basis, u=u))
+
+
+@pytest.mark.parametrize(
+    "mtype,e",
+    [
+        (MeshTri, ElementTriP1()),
+        (MeshQuad, ElementQuad1()),
+    ]
+)
+def test_facet_functional_elemental_shape(mtype, e):
+    """Contract: FacetBasis with elemental returns facet-wise values."""
+    m = mtype().refined(2)
+    fbasis = FacetBasis(m, e)
+
+    @Functional
+    def const_one(w):
+        return 1.0 + 0 * w.x[0]
+
+    elemental_vals = const_one.elemental(fbasis)
+    
+    assert_equal(len(elemental_vals), fbasis.nelems)
+
+
+def test_functional_elemental_in_adaptive_workflow():
+    """Contract test mimicking adaptive refinement workflow from ex22.py.
+    
+    This test ensures the key postprocessing steps work together:
+    1. Interpolate solution to quadrature points
+    2. Compute element-wise error indicators
+    3. Sum indicators for total error estimate
+    """
+    m = MeshTri().refined(2)
+    basis = Basis(m, ElementTriP1())
+    
+    x = basis.project(lambda x: x[0] ** 2)
+    u = basis.interpolate(x)
+
+    @Functional
+    def residual_indicator(w):
+        from skfem.helpers import grad
+        h = w.h
+        return h ** 2 * (grad(w.u)[0] ** 2)
+
+    eta_K = residual_indicator.elemental(basis, u=u)
+    
+    assert_equal(len(eta_K), m.nelements)
+    
+    total_error = eta_K.sum()
+    assembled_total = residual_indicator.assemble(basis, u=u)
+    assert_almost_equal(total_error, assembled_total)

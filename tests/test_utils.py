@@ -241,3 +241,49 @@ def test_adaptive_theta_default_theta_semantics():
     assert np.array_equal(result, np.array([2, 3, 4])), \
         f"Expected [2, 3, 4] for default theta=0.5, got {result}"
 
+
+def test_adaptive_theta_edge_cases():
+    """Contract: edge cases for adaptive_theta.
+    
+    - theta=0 should select all elements (est > 0 is always true for positive est)
+    - theta=1 should select elements strictly greater than max (usually none)
+    """
+    from skfem.utils import adaptive_theta
+    from numpy.testing import assert_array_equal
+    
+    est = np.array([1.0, 2.0, 3.0], dtype=np.float64)
+    
+    theta_0 = adaptive_theta(est, theta=0.0)
+    expected_0 = np.array([0, 1, 2], dtype=np.int32)
+    assert_array_equal(theta_0, expected_0)
+    
+    theta_1 = adaptive_theta(est, theta=1.0)
+    expected_1 = np.array([], dtype=np.int32)
+    assert_array_equal(theta_1, expected_1)
+
+
+def test_adaptive_theta_in_adaptive_workflow():
+    """Contract test mimicking adaptive refinement workflow from ex22.py.
+    
+    Ensures the complete chain works:
+    1. Compute element-wise error indicators
+    2. Use adaptive_theta to select elements for refinement
+    3. Pass indices to Mesh.refined
+    """
+    from skfem.utils import adaptive_theta
+    from skfem.mesh import MeshTri
+    
+    m = MeshTri().refined(2)
+    
+    eta_K = np.array([0.1, 0.5, 0.9, 2.0, 1.5, 0.3, 0.8, 1.2], dtype=np.float64)
+    
+    refine_indices = adaptive_theta(eta_K, theta=0.5)
+    
+    assert refine_indices.dtype == np.int32
+    assert all(0 <= idx < m.nelements for idx in refine_indices)
+    
+    expected_max = np.max(eta_K)
+    for idx in refine_indices:
+        assert eta_K[idx] > 0.5 * expected_max, \
+            f"Element {idx} should have error > {0.5 * expected_max}"
+

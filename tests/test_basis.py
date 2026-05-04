@@ -707,3 +707,44 @@ def test_basis_interpolate_quadrature_points_consistency(m, e):
 
     assert Y.shape == (n_elements, n_quadrature) or Y.shape[-1] == n_quadrature
     assert Y.shape[-2] == n_elements
+
+
+def test_interpolate_composite_element_returns_tuple():
+    """Contract: interpolate on composite elements returns tuple of DiscreteFields.
+    
+    This ensures that product elements (e.g., ElementTriP1() * ElementTriP1())
+    return tuple values that can be unpacked correctly.
+    """
+    m = MeshTri().refined(2)
+    e = ElementTriP1() * ElementTriP1()
+    basis = CellBasis(m, e)
+    
+    x = basis.zeros()
+    result = basis.interpolate(x)
+    
+    assert isinstance(result, tuple), \
+        f"Expected tuple for composite element, got {type(result)}"
+    assert len(result) == 2, \
+        f"Expected 2 DiscreteFields, got {len(result)}"
+    for i, df in enumerate(result):
+        assert df.shape[0] == m.nelements, \
+            f"Component {i}: expected {m.nelements} elements, got {df.shape[0]}"
+
+
+def test_interpolate_vector_element_shape():
+    """Contract: interpolate on vector elements has correct shape.
+    
+    Vector field elements (ElementVectorH1) should have first dimension
+    equal to the spatial dimension.
+    """
+    m = MeshTri().refined(2)
+    e = ElementVectorH1(ElementTriP1())
+    basis = CellBasis(m, e)
+    
+    x = basis.project(lambda x: np.array([x[0], x[1]]))
+    u = basis.interpolate(x)
+    
+    assert u.shape[0] == m.p.shape[0], \
+        f"Vector value first dim should be n_dims={m.p.shape[0]}, got {u.shape[0]}"
+    assert u.shape[1] == m.nelements, \
+        f"Vector value second dim should be n_elements={m.nelements}, got {u.shape[1]}"
