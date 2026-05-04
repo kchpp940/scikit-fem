@@ -932,3 +932,48 @@ def test_hole_orientation():
         fbasisext.normals,
         fbasisextig.normals,
     )
+
+
+@pytest.mark.parametrize(
+    "mesh",
+    [
+        MeshTri(),
+        MeshQuad(),
+        MeshTet(),
+        MeshHex(),
+    ]
+)
+def test_refined_returns_new_mesh(mesh):
+    original_p = mesh.p.copy()
+    original_t = mesh.t.copy()
+    original_id = id(mesh)
+    
+    refined_mesh = mesh.refined()
+    
+    assert id(refined_mesh) != original_id
+    assert id(refined_mesh.p) != id(mesh.p)
+    assert id(refined_mesh.t) != id(mesh.t)
+    assert_array_equal(mesh.p, original_p)
+    assert_array_equal(mesh.t, original_t)
+
+
+@pytest.mark.parametrize(
+    "mesh",
+    [
+        MeshTri(),
+        MeshTet(),
+    ]
+)
+def test_refined_adaptive_returns_new_mesh(mesh):
+    original_p = mesh.p.copy()
+    original_t = mesh.t.copy()
+    original_id = id(mesh)
+    
+    refine_indices = np.array([0], dtype=np.int32)
+    refined_mesh = mesh.refined(refine_indices)
+    
+    assert id(refined_mesh) != original_id
+    assert id(refined_mesh.p) != id(mesh.p)
+    assert id(refined_mesh.t) != id(mesh.t)
+    assert_array_equal(mesh.p, original_p)
+    assert_array_equal(mesh.t, original_t)

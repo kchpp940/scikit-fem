@@ -218,3 +218,26 @@ def test_adaptive_theta_indicator_validation():
         assert np.isinf(max_est) or np.isnan(max_est), \
             f"Expected inf or nan, got {max_est}"
 
+
+def test_adaptive_theta_returns_int32():
+    from skfem.utils import adaptive_theta
+    est = np.array([1.0, 2.0, 3.0, 4.0, 5.0])
+    result = adaptive_theta(est, theta=0.5)
+    assert result.dtype == np.int32
+
+
+def test_adaptive_theta_with_max_param_semantics():
+    from skfem.utils import adaptive_theta
+    est = np.array([1.0, 2.0, 3.0, 4.0, 5.0])
+    result = adaptive_theta(est, theta=0.3, max=10.0)
+    assert np.array_equal(result, np.array([3, 4])), \
+        f"Expected [3, 4] for theta=0.3, max=10.0, got {result}"
+
+
+def test_adaptive_theta_default_theta_semantics():
+    from skfem.utils import adaptive_theta
+    est = np.array([1.0, 2.0, 3.0, 4.0, 5.0])
+    result = adaptive_theta(est)
+    assert np.array_equal(result, np.array([2, 3, 4])), \
+        f"Expected [2, 3, 4] for default theta=0.5, got {result}"
+

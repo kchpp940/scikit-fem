@@ -834,3 +834,50 @@ def test_tensorial_interpolator(basis):
     X = np.array([np.sin(m.p[0, :]), np.sin(3. * m.p[1, :])])
     assert_almost_equal(yfun(X), np.array([[X[0], X[1]],
                                            [X[1], X[0]]]), decimal=4)
+
+
+@pytest.mark.parametrize(
+    "mtype,e",
+    [
+        (MeshTri, ElementTriP1()),
+        (MeshQuad, ElementQuad1()),
+        (MeshTet, ElementTetP1()),
+        (MeshHex, ElementHex1()),
+    ]
+)
+def test_functional_elemental_shape(mtype, e):
+    m = mtype().refined(2)
+    basis = Basis(m, e)
+
+    @Functional
+    def constant(w):
+        return 1.0 + 0 * w.x[0]
+
+    elemental_result = constant.elemental(basis)
+
+    assert len(elemental_result) == m.nelements
+    assert elemental_result.ndim == 1
+    assert elemental_result.shape == (m.nelements,)
+
+
+@pytest.mark.parametrize(
+    "mtype,e",
+    [
+        (MeshTri, ElementTriP1()),
+        (MeshQuad, ElementQuad1()),
+        (MeshTet, ElementTetP1()),
+        (MeshHex, ElementHex1()),
+    ]
+)
+def test_functional_elemental_sum_equals_asm(mtype, e):
+    m = mtype().refined(2)
+    basis = Basis(m, e)
+
+    @Functional
+    def constant(w):
+        return 1.0 + 0 * w.x[0]
+
+    elemental_result = constant.elemental(basis)
+    asm_result = asm(constant, basis)
+
+    assert_almost_equal(elemental_result.sum(), asm_result)

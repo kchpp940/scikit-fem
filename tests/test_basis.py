@@ -664,3 +664,46 @@ def test_disable_doflocs():
     assert hasattr(basis, 'doflocs')
     assert not hasattr(ifbasisd, 'doflocs')
     assert hasattr(ifbasis, 'doflocs')
+
+
+@pytest.mark.parametrize(
+    "m,e",
+    [
+        (MeshTri().refined(2), ElementTriP1()),
+        (MeshQuad().refined(2), ElementQuad1()),
+        (MeshTet().refined(2), ElementTetP1()),
+        (MeshHex().refined(2), ElementHex1()),
+    ]
+)
+def test_basis_interpolate_shape(m, e):
+    basis = CellBasis(m, e)
+    x = basis.zeros() + 1
+    Y = basis.interpolate(x)
+
+    assert Y.shape[-1] == len(basis.W)
+    assert Y.shape[-2] == m.nelements
+
+    if Y.grad is not None:
+        assert Y.grad.shape[-1] == len(basis.W)
+        assert Y.grad.shape[-2] == m.nelements
+
+
+@pytest.mark.parametrize(
+    "m,e",
+    [
+        (MeshTri().refined(2), ElementTriP1()),
+        (MeshQuad().refined(2), ElementQuad1()),
+        (MeshTet().refined(2), ElementTetP1()),
+        (MeshHex().refined(2), ElementHex1()),
+    ]
+)
+def test_basis_interpolate_quadrature_points_consistency(m, e):
+    basis = CellBasis(m, e)
+    x = basis.zeros() + 1
+    Y = basis.interpolate(x)
+
+    n_quadrature = len(basis.W)
+    n_elements = m.nelements
+
+    assert Y.shape == (n_elements, n_quadrature) or Y.shape[-1] == n_quadrature
+    assert Y.shape[-2] == n_elements
